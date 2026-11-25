@@ -131,6 +131,7 @@ const InnerProductPage = memo(function InnerProductPage() {
         modelImages={modelImages}
         description={product.hero.description}
         heroImage={product.hero.images?.[0]}
+        applicationImage={product.gallery.find((image: string) => image !== product.hero.images?.[0])}
       />
       <ProductShowcaseGallery images={product.gallery} />
     </main>

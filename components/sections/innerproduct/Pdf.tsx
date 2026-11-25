@@ -5,12 +5,14 @@ import { cdnImg } from "@/lib/cdn";
 interface PdfFileProps {
   selections: any;
   activeId: string;
+  category?: string;
   ipRating: string;
   cutout: string;
   description?: string[];
   notes?: string[];
   extraSpecs?: Record<string, string>;
   imageUrl?: string;
+  applicationImageUrl?: string;
 }
 
 // Fetches image bytes ourselves and loads them into an <img> via a same-origin
@@ -91,12 +93,14 @@ type ParamRow = [string, string];
 export const PdfFile = async ({
   selections,
   activeId,
+  category = "",
   ipRating,
   cutout,
   description = [],
   notes = [],
   extraSpecs = {},
   imageUrl,
+  applicationImageUrl,
 }: PdfFileProps) => {
   const doc = new jsPDF('p', 'mm', 'a4');
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -127,13 +131,6 @@ export const PdfFile = async ({
 
   // Set default global font family context
   const fontName = doc.getFontList()["Poppins"] ? "Poppins" : "helvetica";
-
-  // Fallback defaults matching the image data if arrays are passed empty
-  const finalDescription = description.length > 0 ? description : [
-    "Designed for flexibility and performance, this high-quality LED strip light offers seamless illumination for modern lighting applications. With a power consumption of 11W and an output of 600 lumens per meter, it delivers efficient and uniform brightness ideal for both decorative and functional use.",
-    "Featuring 120 LEDs per meter, the strip ensures smooth, dot-free lighting with excellent consistency. The 3000K warm white color temperature creates a soft and inviting ambiance, perfect for residential, commercial, and architectural environments.",
-    "Built with a compact 10x10mm profile and a 5mm PCB, this strip is highly adaptable for various installations, including coves, profiles, and custom designs. Its IP67 rating provides strong protection against dust and water, making it suitable for both indoor and outdoor applications."
-  ];
 
   const finalNotes = notes.length > 0 ? notes : [
     "All dimensions are in millimeters (mm) and are subject to change without prior notice.",
@@ -184,7 +181,47 @@ export const PdfFile = async ({
   doc.setFontSize(8.5);
   doc.setTextColor(textGrey[0], textGrey[1], textGrey[2]);
   const descColWidth = 108;
-  finalDescription.forEach((item) => {
+  const extraSpec = (...labels: string[]): string | undefined => {
+    const wanted = labels.map((label) => label.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    const entry = Object.entries(extraSpecs).find(([label]) =>
+      wanted.includes(label.toLowerCase().replace(/[^a-z0-9]/g, ""))
+    );
+    return entry?.[1] || undefined;
+  };
+  const descriptionPoints = description
+    .flatMap((item) => item.split(/(?<=[.!?])\s+/))
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const featureDescription = extraSpec("Feature");
+  if (featureDescription && !descriptionPoints.some((item) => item.toLowerCase().includes(featureDescription.toLowerCase()))) {
+    descriptionPoints.push(featureDescription);
+  }
+  const technicalDescription = [
+    selections.watts && `${selections.watts} wattage`,
+    selections.cct && `${selections.cct} CCT`,
+    ipRating && `${ipRating} protection`,
+    selections.dimensions && `${selections.dimensions} dimensions`,
+  ].filter(Boolean).join(", ");
+  if (technicalDescription && !descriptionPoints.some((item) => item.toLowerCase().includes(technicalDescription.toLowerCase()))) {
+    descriptionPoints.push(technicalDescription);
+  }
+  const constructionDetails = [
+    extraSpec("PCB") && `PCB ${extraSpec("PCB")}`,
+    extraSpec("No of LEDs/Mtr") && `${extraSpec("No of LEDs/Mtr")} LEDs per metre`,
+    extraSpec("Roll", "Roll Length") && `${extraSpec("Roll", "Roll Length")} roll`,
+  ].filter(Boolean).join(", ");
+  if (constructionDetails && !descriptionPoints.some((item) => item.toLowerCase().includes(constructionDetails.toLowerCase()))) {
+    descriptionPoints.push(`Construction details: ${constructionDetails}`);
+  }
+  const descriptionFallbacks = [
+    "Product details are listed in the parameter tables below.",
+    "Refer to the parameter tables for complete technical specifications.",
+    "Product-specific information is provided in the sections below.",
+  ];
+  while (descriptionPoints.length < 3) {
+    descriptionPoints.push(descriptionFallbacks[descriptionPoints.length]);
+  }
+  descriptionPoints.slice(0, 3).forEach((item) => {
     const wrapped = doc.splitTextToSize(`•  ${item}`, descColWidth);
     doc.text(wrapped, margin, leftY);
     leftY += wrapped.length * 4 + 3;
@@ -227,26 +264,79 @@ export const PdfFile = async ({
   doc.line(margin, sectionY, pageWidth - margin, sectionY);
   sectionY += 10;
 
-  // ── 4. General Parameters / Technical Parameters (two columns) ──
-  const generalRows: ParamRow[] = [
-    ["Model", activeId],
-    ["Dimension", selections.dimensions || "N/A"],
-    ["Cutout Size", cutout || "N/A"],
-    ["Body Colour", selections.bodyColor || "Standard"],
-    ["LED Chip", selections.ledChip || "N/A"],
-    ["IP Rating", ipRating],
-  ];
+  // ── 4. Product-specific parameters (two columns) ──
+  const feature = extraSpec("Feature") || "";
+  const featureValue = (pattern: RegExp) => feature.match(pattern)?.[0];
+  const categoryName = category.toLowerCase();
+  const isNeon = categoryName.includes("neon");
+  const isStripLight =
+    !isNeon &&
+    !categoryName.includes("driver") &&
+    categoryName.includes("strip") &&
+    categoryName.includes("light");
 
-  const technicalRows: ParamRow[] = [
-    ["Wattage", selections.watts || "N/A"],
-    ["Luminous Flux", selections.luminous || "N/A"],
-    ["Beam Angle", selections.beamAngles || "N/A"],
-    ["CRI", selections.cri || "≥80"],
-    ["CCT", selections.cct || "N/A"],
-    ["Voltage", selections.voltage || "220 - 230V AC"],
-  ];
-  Object.entries(extraSpecs).forEach(([label, value]) => technicalRows.push([label, value]));
-  // technicalRows.push(["Warranty", "5 Years"]);
+  const leftHeading = "General Parameters";
+  const rightHeading = "Technical Parameters";
+  let generalRows: ParamRow[];
+  let technicalRows: ParamRow[];
+
+  if (isNeon) {
+    generalRows = [
+      ["Wattage", selections.watts || extraSpec("Wattage", "Wattage/Mtr", "Watts") || "N/A"],
+      ["Model", activeId],
+      ["Size", extraSpec("Size", "Dimension") || featureValue(/\b\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\s*mm\b/i) || selections.dimensions || "N/A"],
+      ["Roll", extraSpec("Roll", "Roll Length") || featureValue(/\b\d+(?:\.\d+)?\s*(?:mt|m|meters?|metres?)\s*(?:per\s+)?roll\b/i) || "N/A"],
+      ["PCB", extraSpec("PCB", "PCB Width") || "N/A"],
+      ["LMNS / LED", extraSpec("LMNS / LED", "Lumens / LED") || "N/A"],
+    ];
+    technicalRows = [
+      ["Life Time", extraSpec("Life Time", "Lifetime", "Life Time (hrs)") || "N/A"],
+      ["IP Rating", ipRating],
+      ["No of LEDs/Mtr", extraSpec("No of LEDs/Mtr", "LEDs/Mtr", "LEDs per Meter") || "N/A"],
+      ["Cut", extraSpec("Cut", "Cutting Length") || featureValue(/\bcuttable(?:\s+at\s+[^/]+)?/i) || "N/A"],
+      ["Voltage", selections.voltage || extraSpec("Voltage") || featureValue(/\b\d+(?:\.\d+)?\s*V\b/i) || "N/A"],
+      ["CCT", selections.cct || "N/A"],
+    ];
+  } else if (isStripLight) {
+    generalRows = [
+      ["PCB width", extraSpec("PCB width", "PCB") || "N/A"],
+      ["CCT", selections.cct || "N/A"],
+      ["W/M", selections.watts || extraSpec("Wattage/Mtr", "Wattage", "Watts") || "N/A"],
+      ["IP Rating", ipRating],
+      ["CRI", selections.cri || "N/A"],
+      ["Accessories", extraSpec("Accessories") || "N/A"],
+      ["Available lengths", extraSpec("Available lengths", "Available length") || "N/A"],
+      ["Lumens (LED)", extraSpec("LMNS / LED", "Lumens (LED)") || selections.luminous || "N/A"],
+      ["Profile Mounting type", extraSpec("Profile Mounting type", "Mounting type") || "N/A"],
+    ];
+    technicalRows = [
+      ["Mounting", extraSpec("Mounting", "Profile Mounting") || "N/A"],
+      ["Model", extraSpec("Profile Model", "Profile", "Model") || "N/A"],
+      ["Dimension", extraSpec("Profile Dimension", "Dimension") || selections.dimensions || "N/A"],
+      ["IP Rating", ipRating],
+      ["Material", extraSpec("Material") || "N/A"],
+      ["Size", extraSpec("Profile Size", "Size") || "N/A"],
+    ];
+  } else {
+    generalRows = [
+      ["Model", activeId],
+      ["Dimension", selections.dimensions || "N/A"],
+      ["Cutout Size", cutout || "N/A"],
+      ["Body Colour", selections.bodyColor || "Standard"],
+      ["LED Chip", selections.ledChip || "N/A"],
+      ["IP Rating", ipRating],
+    ];
+
+    technicalRows = [
+      ["Wattage", selections.watts || "N/A"],
+      ["Luminous Flux", selections.luminous || "N/A"],
+      ["Beam Angle", selections.beamAngles || "N/A"],
+      ["CRI", selections.cri || "≥80"],
+      ["CCT", selections.cct || "N/A"],
+      ["Voltage", selections.voltage || "220 - 230V AC"],
+    ];
+    Object.entries(extraSpecs).forEach(([label, value]) => technicalRows.push([label, value]));
+  }
 
   const leftColX = margin;
   const rightColX = 110;
@@ -257,8 +347,8 @@ export const PdfFile = async ({
   doc.setFont(fontName, "bold");
   doc.setFontSize(11);
   doc.setTextColor(textDark[0], textDark[1], textDark[2]);
-  doc.text("General Parameters", leftColX, sectionY);
-  doc.text("Technical Parameters", rightColX, sectionY);
+  doc.text(leftHeading, leftColX, sectionY);
+  if (rightHeading) doc.text(rightHeading, rightColX, sectionY);
 
   const drawParamRow = (x: number, y: number, [label, value]: ParamRow) => {
     doc.setFont(fontName, "normal");
@@ -284,24 +374,52 @@ export const PdfFile = async ({
     rightRowY += Math.max(lines, 1) * 4 + 3.5;
   });
 
-  // ── 5. Divider + Notes ──
-  let notesY = Math.max(leftRowY, rightRowY) + 4;
+  // ── 5. Application image and notes ──
+  const lowerSectionY = Math.max(leftRowY, rightRowY) + 4;
   doc.setDrawColor(lineGrey[0], lineGrey[1], lineGrey[2]);
-  doc.line(margin, notesY, pageWidth - margin, notesY);
-  notesY += 8;
+  doc.line(margin, lowerSectionY, pageWidth - margin, lowerSectionY);
 
+  const lowerContentY = lowerSectionY + 8;
+  const hasApplicationImage = Boolean(applicationImageUrl);
+  const applicationX = margin;
+  const applicationY = lowerContentY;
+  const applicationW = 88;
+  const applicationH = Math.max(0, Math.min(58, pageHeight - 12 - applicationY - 5));
+  const notesX = hasApplicationImage ? 110 : margin;
+  const notesWidth = pageWidth - margin - notesX;
+
+  if (applicationImageUrl) {
+    doc.setFillColor(245, 245, 245);
+    doc.rect(applicationX, applicationY, applicationW, applicationH, "F");
+    try {
+      const applicationImage = await getBase64FromUrl(applicationImageUrl);
+      const fit = containFit(
+        applicationImage.width,
+        applicationImage.height,
+        applicationX + 2,
+        applicationY + 2,
+        applicationW - 4,
+        applicationH - 4
+      );
+      doc.addImage(applicationImage.dataUrl, "PNG", fit.x, fit.y, fit.w, fit.h);
+    } catch (error) {
+      console.warn("Application image failed to load", error);
+    }
+  }
+
+  let notesY = lowerContentY + 10;
   doc.setFont(fontName, "bold");
   doc.setFontSize(10);
   doc.setTextColor(textDark[0], textDark[1], textDark[2]);
-  doc.text("Note:-", margin, notesY);
+  doc.text("Note:-", notesX, notesY);
   notesY += 5.5;
 
   doc.setFont(fontName, "normal");
   doc.setFontSize(8);
   doc.setTextColor(textGrey[0], textGrey[1], textGrey[2]);
   finalNotes.forEach((note) => {
-    const wrapped = doc.splitTextToSize(`•  ${note}`, pageWidth - margin * 2);
-    doc.text(wrapped, margin, notesY);
+    const wrapped = doc.splitTextToSize(`•  ${note}`, notesWidth);
+    doc.text(wrapped, notesX, notesY);
     notesY += wrapped.length * 3.8 + 2;
   });
 

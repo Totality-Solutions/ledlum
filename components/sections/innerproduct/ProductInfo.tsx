@@ -22,6 +22,7 @@ interface ProductInfoProps {
   description?: string;
   // The image shown in the page's hero section; used on the PDF datasheet.
   heroImage?: string;
+  applicationImage?: string;
 }
 
 interface LoadingStates {
@@ -214,6 +215,7 @@ export default function ProductInfoSection({
   modelImages,
   description,
   heroImage,
+  applicationImage,
 }: ProductInfoProps) {
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -369,12 +371,14 @@ export default function ProductInfoSection({
       await PdfFile({
         selections,
         activeId,
+        category: config.category || "",
         ipRating: config.ipRating?.[0] || "IP20",
         cutout: config.cutoutSizes?.[0] || "N/A",
         extraSpecs: config.extraSpecs || {},
         // Same picture as the page's hero, so the datasheet matches what the
         // visitor sees; falls back to the listing-card image (hero_image).
         imageUrl: heroImage || modelImages?.[activeId.toUpperCase()],
+        applicationImageUrl: applicationImage,
         description: description ? [description] : undefined,
       });
       await new Promise((r) => setTimeout(r, Math.max(0, ANIMATION_DURATION - (Date.now() - start))));

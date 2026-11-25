@@ -38,6 +38,7 @@ export async function mapProduct(product: any, familyProducts: any[]) {
     },
 
     config: {
+      category: categoryLabel,
       models: familyProducts.map((p) => p.model),
       dimensions: product.dimensions ? [product.dimensions] : [],
       watts: product.watts ? [product.watts] : [],
