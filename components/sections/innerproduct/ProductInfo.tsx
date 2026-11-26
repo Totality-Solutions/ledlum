@@ -372,7 +372,7 @@ export default function ProductInfoSection({
         selections,
         activeId,
         category: config.category || "",
-        ipRating: config.ipRating?.[0] || "IP20",
+        ipRating: config.ipRating?.[0] || "__",
         cutout: config.cutoutSizes?.[0] || "N/A",
         extraSpecs: config.extraSpecs || {},
         // Same picture as the page's hero, so the datasheet matches what the

@@ -188,6 +188,13 @@ export const PdfFile = async ({
     );
     return entry?.[1] || undefined;
   };
+  const parameterValue = (...values: (string | undefined | null)[]): string =>
+    values.find((value) =>
+      typeof value === "string" &&
+      value.trim() !== "" &&
+      !["-", "n/a", "na"].includes(value.trim().toLowerCase())
+    )?.trim() || "__";
+  const specValue = (...labels: string[]) => parameterValue(extraSpec(...labels));
   const descriptionPoints = description
     .flatMap((item) => item.split(/(?<=[.!?])\s+/))
     .map((item) => item.trim())
@@ -265,8 +272,11 @@ export const PdfFile = async ({
   sectionY += 10;
 
   // ── 4. Product-specific parameters (two columns) ──
-  const feature = extraSpec("Feature") || "";
+  const feature = parameterValue(extraSpec("Feature"), description.join(" "));
   const featureValue = (pattern: RegExp) => feature.match(pattern)?.[0];
+  const cutValue =
+    feature.match(/\b(?:cuttable(?:\s+at)?\s+|cut\s*(?:at\s*)?)(\d+(?:\.\d+)?\s*(?:mm|cm|m|meters?|metres?))\b/i)?.[1] ||
+    feature.match(/\b(\d+(?:\.\d+)?\s*(?:mm|cm|m|meters?|metres?))\s*cut\b/i)?.[1];
   const categoryName = category.toLowerCase();
   const isNeon = categoryName.includes("neon");
   const isStripLight =
@@ -275,67 +285,92 @@ export const PdfFile = async ({
     categoryName.includes("strip") &&
     categoryName.includes("light");
 
-  const leftHeading = "General Parameters";
-  const rightHeading = "Technical Parameters";
+  let leftHeading = "General Parameters";
+  let rightHeading = "Technical Parameters";
   let generalRows: ParamRow[];
   let technicalRows: ParamRow[];
 
   if (isNeon) {
+    rightHeading = "";
     generalRows = [
-      ["Wattage", selections.watts || extraSpec("Wattage", "Wattage/Mtr", "Watts") || "N/A"],
+      ["Wattage", parameterValue(selections.watts, extraSpec("Wattage", "Wattage/Mtr", "Watts"))],
       ["Model", activeId],
-      ["Size", extraSpec("Size", "Dimension") || featureValue(/\b\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\s*mm\b/i) || selections.dimensions || "N/A"],
-      ["Roll", extraSpec("Roll", "Roll Length") || featureValue(/\b\d+(?:\.\d+)?\s*(?:mt|m|meters?|metres?)\s*(?:per\s+)?roll\b/i) || "N/A"],
-      ["PCB", extraSpec("PCB", "PCB Width") || "N/A"],
-      ["LMNS / LED", extraSpec("LMNS / LED", "Lumens / LED") || "N/A"],
+      ["Size", parameterValue(extraSpec("Size", "Dimension"), featureValue(/\b\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\s*mm\b/i), selections.dimensions)],
+      ["Roll", parameterValue(extraSpec("Roll", "Roll Length"), featureValue(/\b\d+(?:\.\d+)?\s*(?:mt|m|meters?|metres?)\s*(?:per\s+)?roll\b/i))],
+      ["PCB", specValue("PCB", "PCB Width")],
+      ["LMNS / LED", specValue("LMNS / LED", "Lumens / LED", "Lumens/LED")],
     ];
     technicalRows = [
-      ["Life Time", extraSpec("Life Time", "Lifetime", "Life Time (hrs)") || "N/A"],
-      ["IP Rating", ipRating],
-      ["No of LEDs/Mtr", extraSpec("No of LEDs/Mtr", "LEDs/Mtr", "LEDs per Meter") || "N/A"],
-      ["Cut", extraSpec("Cut", "Cutting Length") || featureValue(/\bcuttable(?:\s+at\s+[^/]+)?/i) || "N/A"],
-      ["Voltage", selections.voltage || extraSpec("Voltage") || featureValue(/\b\d+(?:\.\d+)?\s*V\b/i) || "N/A"],
-      ["CCT", selections.cct || "N/A"],
+      ["Life Time", specValue("Life Time", "Lifetime", "Life Time (hrs)")],
+      ["IP Rating", parameterValue(ipRating)],
+      ["No of LEDs/Mtr", specValue("No of LEDs/Mtr", "LEDs/Mtr", "LEDs per Meter")],
+      ["Cut", parameterValue(extraSpec("Cut", "Cutting Length"), cutValue)],
+      ["Voltage", parameterValue(selections.voltage, extraSpec("Voltage"), featureValue(/\b\d+(?:\.\d+)?\s*V\b/i))],
+      ["CCT", parameterValue(selections.cct)],
     ];
   } else if (isStripLight) {
+    leftHeading = "Strip Light Parameters";
+    rightHeading = "Profile Parameters";
     generalRows = [
-      ["PCB width", extraSpec("PCB width", "PCB") || "N/A"],
-      ["CCT", selections.cct || "N/A"],
-      ["W/M", selections.watts || extraSpec("Wattage/Mtr", "Wattage", "Watts") || "N/A"],
-      ["IP Rating", ipRating],
-      ["CRI", selections.cri || "N/A"],
-      ["Accessories", extraSpec("Accessories") || "N/A"],
-      ["Available lengths", extraSpec("Available lengths", "Available length") || "N/A"],
-      ["Lumens (LED)", extraSpec("LMNS / LED", "Lumens (LED)") || selections.luminous || "N/A"],
-      ["Profile Mounting type", extraSpec("Profile Mounting type", "Mounting type") || "N/A"],
+      ["PCB width", specValue("PCB width", "PCB")],
+      ["CCT", parameterValue(selections.cct)],
+      ["W/M", parameterValue(selections.watts, extraSpec("Wattage/Mtr", "Wattage", "Watts"))],
+      ["IP Rating", parameterValue(ipRating)],
+      ["CRI", parameterValue(selections.cri)],
+      ["Accessories", specValue("Accessories")],
+      ["Available lengths", specValue("Available lengths", "Available length", "Length")],
+      ["Lumens (LED)", parameterValue(extraSpec("LMNS / LED", "Lumens (LED)"), selections.luminous)],
+      ["Profile Mounting type", specValue("Profile Mounting type", "Profile Mounting Type", "Mounting type")],
     ];
     technicalRows = [
-      ["Mounting", extraSpec("Mounting", "Profile Mounting") || "N/A"],
-      ["Model", extraSpec("Profile Model", "Profile", "Model") || "N/A"],
-      ["Dimension", extraSpec("Profile Dimension", "Dimension") || selections.dimensions || "N/A"],
-      ["IP Rating", ipRating],
-      ["Material", extraSpec("Material") || "N/A"],
-      ["Size", extraSpec("Profile Size", "Size") || "N/A"],
+      ["Mounting", specValue("Mounting", "Profile Mounting")],
+      ["Model", specValue("Profile Model", "Profile")],
+      ["Dimension", specValue("Profile Dimension")],
+      ["IP Rating", specValue("Profile IP Rating")],
+      ["Material", specValue("Profile Material", "Material")],
+      ["Size", specValue("Profile Size", "Profile Length")],
     ];
   } else {
     generalRows = [
+      ["Mounting", specValue("Mounting", "Mounting Type")],
       ["Model", activeId],
-      ["Dimension", selections.dimensions || "N/A"],
-      ["Cutout Size", cutout || "N/A"],
-      ["Body Colour", selections.bodyColor || "Standard"],
-      ["LED Chip", selections.ledChip || "N/A"],
-      ["IP Rating", ipRating],
+      ["Dimension", parameterValue(selections.dimensions, extraSpec("Dimension", "Size"))],
+      ["Cut-out", parameterValue(cutout, extraSpec("Cut-out", "Cutout", "Cutout Size", "Cut-out Size"))],
+      ["LED Chip", parameterValue(selections.ledChip, extraSpec("LED Chip", "Powered by"))],
+      ["SDCM", specValue("SDCM", "SDCM (MacAdam Ellipse)")],
+      ["Life Time", specValue("Life Time", "Lifetime", "Life Time (hrs)")],
+      ["IP Rating", parameterValue(ipRating)],
+      ["Operating Temperature", specValue("Operating Temperature", "Operating Temp")],
+      ["Body Colour", parameterValue(selections.bodyColor, extraSpec("Body Colour", "Body Color"))],
+      ["Material", specValue("Material")],
     ];
 
     technicalRows = [
-      ["Wattage", selections.watts || "N/A"],
-      ["Luminous Flux", selections.luminous || "N/A"],
-      ["Beam Angle", selections.beamAngles || "N/A"],
-      ["CRI", selections.cri || "≥80"],
-      ["CCT", selections.cct || "N/A"],
-      ["Voltage", selections.voltage || "220 - 230V AC"],
+      ["Wattage", parameterValue(selections.watts, extraSpec("Wattage", "Watts", "Wattage/Mtr", "Watt"))],
+      ["Delivered Lumens", parameterValue(selections.luminous, extraSpec("Delivered Lumens", "Luminous Flux", "Lumens"))],
+      ["Beam angle", parameterValue(selections.beamAngles, extraSpec("Beam angle", "Beam Angle"))],
+      ["Tilt", specValue("Tilt")],
+      ["CRI", parameterValue(selections.cri, extraSpec("CRI"))],
+      ["CCT", parameterValue(selections.cct)],
+      ["Voltage", parameterValue(selections.voltage, extraSpec("Voltage"))],
+      ["Frequency", specValue("Frequency")],
+      ["Control gear location", specValue("Control gear location", "Control Gear Location")],
+      ["Powerfactor", specValue("Powerfactor", "Power Factor", "Powerfactor")],
+      ["Driver Efficiency", specValue("Driver Efficiency", "Driver efficiency")],
     ];
-    Object.entries(extraSpecs).forEach(([label, value]) => technicalRows.push([label, value]));
+    const displayedSpecLabels = new Set([
+      "mounting", "mountingtype", "dimension", "size", "cutout", "cutoutsize", "ledchip",
+      "poweredby", "sdcm", "sdcmmacadamellipse", "lifetime", "lifetimehrs", "iprating",
+      "operatingtemperature", "operatingtemp", "bodycolour", "bodycolor", "material",
+      "wattage", "watts", "wattagemtr", "watt", "deliveredlumens", "luminousflux", "lumens",
+      "beamangle", "tilt", "cri", "cct", "voltage", "frequency", "controlgearlocation",
+      "powerfactor", "driverefficiency",
+    ]);
+    Object.entries(extraSpecs).forEach(([label, value]) => {
+      if (!displayedSpecLabels.has(label.toLowerCase().replace(/[^a-z0-9]/g, ""))) {
+        technicalRows.push([label, parameterValue(value)]);
+      }
+    });
   }
 
   const leftColX = margin;
