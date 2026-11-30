@@ -171,6 +171,8 @@ export const PdfFile = async ({
 
   // ── 2. DESCRIPTION — bullets left, product photo + model number right ──
   const descHeadingY = 45; // shifted +7 with the divider
+  const imgBoxY = 41;
+  const imgBoxH = 62;
   doc.setFont(fontName, "bold");
   doc.setFontSize(12);
   doc.setTextColor(textDark[0], textDark[1], textDark[2]);
@@ -221,28 +223,36 @@ export const PdfFile = async ({
     descriptionPoints.push(`Construction details: ${constructionDetails}`);
   }
   const descriptionFallbacks = [
-    "Product details are listed in the parameter tables below.",
-    "Refer to the parameter tables for complete technical specifications.",
-    "Product-specific information is provided in the sections below.",
+    "Designed to provide efficient, dependable illumination for a range of architectural and commercial spaces.",
+    "Thoughtful design and quality materials bring together practical performance and a clean, contemporary appearance.",
+    "Refer to the parameter tables below for product-specific details and technical specifications.",
   ];
   while (descriptionPoints.length < 3) {
     descriptionPoints.push(descriptionFallbacks[descriptionPoints.length]);
   }
-  descriptionPoints.slice(0, 3).forEach((item) => {
+  const descriptionFillers = [
+    "Created to complement its surroundings while delivering consistent, comfortable light.",
+    "Suitable for considered lighting schemes in residential, commercial, and architectural settings.",
+  ];
+  const drawDescriptionPoint = (item: string) => {
     const wrapped = doc.splitTextToSize(`•  ${item}`, descColWidth);
     doc.text(wrapped, margin, leftY);
     leftY += wrapped.length * 4 + 3;
+  };
+  descriptionPoints.slice(0, 3).forEach(drawDescriptionPoint);
+  descriptionFillers.forEach((item) => {
+    const wrapped = doc.splitTextToSize(`•  ${item}`, descColWidth);
+    const nextY = leftY + wrapped.length * 4 + 3;
+    if (nextY <= imgBoxY + imgBoxH + 10) {
+      drawDescriptionPoint(item);
+    }
   });
 
   const imgBoxX = margin + descColWidth + 12;
   const imgBoxW = pageWidth - margin - imgBoxX;
-  const imgBoxY = 41; // shifted +7 with the divider
-  const imgBoxH = 62;
-  doc.setFillColor(245, 245, 245);
-  doc.rect(imgBoxX, imgBoxY, imgBoxW, imgBoxH, 'F');
   try {
     const productImg = await getBase64FromUrl(
-      imageUrl || `https://placehold.co/400x400/EEE/31343C?text=${activeId}`
+      imageUrl || `https://placehold.co/400x400/FFF/31343C?text=${activeId}`
     );
     const pad = 5;
     // contain-fit, not stretch — keeps the real product photo's proportions
@@ -418,14 +428,12 @@ export const PdfFile = async ({
   const hasApplicationImage = Boolean(applicationImageUrl);
   const applicationX = margin;
   const applicationY = lowerContentY;
-  const applicationW = 88;
+  const applicationW = 68;
   const applicationH = Math.max(0, Math.min(58, pageHeight - 12 - applicationY - 5));
-  const notesX = hasApplicationImage ? 110 : margin;
+  const notesX = hasApplicationImage ? applicationX + applicationW + 10 : margin;
   const notesWidth = pageWidth - margin - notesX;
 
   if (applicationImageUrl) {
-    doc.setFillColor(245, 245, 245);
-    doc.rect(applicationX, applicationY, applicationW, applicationH, "F");
     try {
       const applicationImage = await getBase64FromUrl(applicationImageUrl);
       const fit = containFit(
@@ -447,15 +455,38 @@ export const PdfFile = async ({
   doc.setFontSize(10);
   doc.setTextColor(textDark[0], textDark[1], textDark[2]);
   doc.text("Note:-", notesX, notesY);
-  notesY += 5.5;
+  const notesStartY = notesY + 5.5;
+  notesY = notesStartY;
+  const footerTop = pageHeight - 12;
+  const notesBottomY = footerTop - 3;
+  const noteFontSizes = [8, 7.5, 7, 6.5, 6, 5.5];
+  let noteFontSize = noteFontSizes[noteFontSizes.length - 1];
+  let noteLineHeight = noteFontSize * 0.475;
+  let noteGap = 1;
+  doc.setFont(fontName, "normal");
+  for (const candidateSize of noteFontSizes) {
+    const candidateLineHeight = candidateSize * 0.475;
+    const candidateGap = Math.max(1, candidateSize * 0.2);
+    doc.setFontSize(candidateSize);
+    const requiredHeight = finalNotes.reduce((height, note) => {
+      const wrapped = doc.splitTextToSize(`•  ${note}`, notesWidth);
+      return height + wrapped.length * candidateLineHeight + candidateGap;
+    }, 0);
+    if (notesStartY + requiredHeight <= notesBottomY) {
+      noteFontSize = candidateSize;
+      noteLineHeight = candidateLineHeight;
+      noteGap = candidateGap;
+      break;
+    }
+  }
 
   doc.setFont(fontName, "normal");
-  doc.setFontSize(8);
+  doc.setFontSize(noteFontSize);
   doc.setTextColor(textGrey[0], textGrey[1], textGrey[2]);
   finalNotes.forEach((note) => {
     const wrapped = doc.splitTextToSize(`•  ${note}`, notesWidth);
     doc.text(wrapped, notesX, notesY);
-    notesY += wrapped.length * 3.8 + 2;
+    notesY += wrapped.length * noteLineHeight + noteGap;
   });
 
   // ── 6. FOOTER ──
